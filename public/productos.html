@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Productos · Gestión de productos</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <strong>Gestión de productos</strong>
+    <span><span class="muted" id="usuario"></span> <button class="ghost sm" id="salir">Cerrar sesión</button></span>
+  </header>
+  <main>
+    <form class="card" id="form">
+      <h1 id="titulo">Nuevo producto</h1>
+      <div class="grid">
+        <div><label for="nombre">Nombre</label><input id="nombre" required></div>
+        <div><label for="precio">Precio</label><input id="precio" type="number" min="0" step="0.01" required></div>
+        <div><label for="stock">Stock</label><input id="stock" type="number" min="0" step="1" value="0"></div>
+        <div><label for="categoria">Categoría</label><input id="categoria" placeholder="General"></div>
+      </div>
+      <label for="descripcion">Descripción</label>
+      <input id="descripcion">
+      <div class="actions">
+        <button id="guardar">Guardar</button>
+        <button type="button" class="ghost" id="cancelar" hidden>Cancelar edición</button>
+      </div>
+      <p class="msg" id="msg" role="alert"></p>
+    </form>
+    <section class="card table-wrap">
+      <table>
+        <thead><tr><th>Nombre</th><th>Categoría</th><th>Precio</th><th>Stock</th><th></th></tr></thead>
+        <tbody id="lista"></tbody>
+      </table>
+      <p class="muted" id="vacio" hidden>Aún no hay productos.</p>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const token = localStorage.getItem('token');
+    if (!token) location.href = '/login.html';
+    $('usuario').textContent = localStorage.getItem('usuario') || '';
+    let editando = null;
+
+    const salir = () => { localStorage.clear(); location.href = '/login.html'; };
+
+    async function api(url, method = 'GET', body) {
+      const r = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: body && JSON.stringify(body),
+      });
+      if (r.status === 401) return salir();
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.errors?.[0]?.mensaje || data.message);
+      return data;
+    }
+
+    const msg = (t, ok) => { $('msg').textContent = t; $('msg').className = 'msg' + (ok ? ' ok' : ''); };
+
+    function celda(texto) { const td = document.createElement('td'); td.textContent = texto; return td; }
+    function boton(texto, clase, fn) {
+      const b = document.createElement('button');
+      b.textContent = texto; b.className = 'sm ' + clase; b.onclick = fn; return b;
+    }
+
+    async function cargar() {
+      try {
+        const productos = await api('/productos');
+        $('vacio').hidden = productos.length > 0;
+        $('lista').replaceChildren(...productos.map((p) => {
+          const tr = document.createElement('tr');
+          const acc = document.createElement('td');
+          acc.className = 'acc';
+          acc.append(boton('Editar', 'ghost', () => editar(p)), ' ', boton('Eliminar', 'danger', () => eliminar(p)));
+          tr.append(celda(p.nombre), celda(p.categoria), celda('$' + p.precio.toFixed(2)), celda(p.stock), acc);
+          return tr;
+        }));
+      } catch (e) { msg(e.message); }
+    }
+
+    function editar(p) {
+      editando = p._id;
+      $('nombre').value = p.nombre; $('precio').value = p.precio; $('stock').value = p.stock;
+      $('categoria').value = p.categoria; $('descripcion').value = p.descripcion;
+      $('titulo').textContent = 'Editar producto'; $('cancelar').hidden = false;
+      scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function reset() {
+      editando = null; $('form').reset(); $('stock').value = 0;
+      $('titulo').textContent = 'Nuevo producto'; $('cancelar').hidden = true;
+    }
+
+    async function eliminar(p) {
+      if (!confirm(`¿Eliminar "${p.nombre}"?`)) return;
+      try { await api('/productos/' + p._id, 'DELETE'); msg('Producto eliminado', true); cargar(); }
+      catch (e) { msg(e.message); }
+    }
+
+    $('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const body = {
+        nombre: $('nombre').value, precio: Number($('precio').value), stock: Number($('stock').value),
+        categoria: $('categoria').value || 'General', descripcion: $('descripcion').value,
+      };
+      try {
+        await (editando ? api('/productos/' + editando, 'PUT', body) : api('/productos', 'POST', body));
+        msg(editando ? 'Producto actualizado' : 'Producto creado', true);
+        reset(); cargar();
+      } catch (err) { msg(err.message); }
+    };
+
+    $('cancelar').onclick = reset;
+    $('salir').onclick = async () => { try { await api('/auth/logout', 'POST'); } finally { salir(); } };
+    cargar();
+  </script>
+</body>
+</html>
